@@ -33,11 +33,12 @@ O script PowerShell [`publish-npm.ps1`](file:///d:/GitHub/ai_commit_review/publi
 5. **Consulta de Versão no NPM**: Executa `npm show "$nomePacote" version` para obter a última versão publicada no registro NPM (`$versaoUltima`).
 
 ### 2. Validação da Condição de Publicação
-O script só prossegue com a publicação se:
-- A versão local (`$versaoAtual`) for idêntica à versão no NPM (`$versaoUltima`); **OU**
-- Não existir versão anterior publicada no NPM (publicação inicial do pacote).
+O script define três modos válidos de publicação com base na comparação semântica (`[Version]`) entre `$versaoAtual` (`package.json`) e `$versaoUltima` (registro NPM):
+- **Publicação Inicial (`$ehPublicacaoInicial`)**: Não existe versão anterior publicada no NPM e há versão definida localmente.
+- **Incremento Normal (`$precisaIncrementar`)**: A versão local (`$versaoAtual`) é idêntica à última versão no NPM (`$versaoUltima`), exigindo incremento `npm version patch`.
+- **Retomada de Versão Não Publicada (`$retomarVersaoNaoPublicada`)**: A versão local (`$versaoAtual`) já é superior à última versão publicada no NPM (`$versaoUltima`) — por exemplo, após interrupção de uma execução anterior já incrementada. Nesse modo, o script retoma a publicação sem incrementar a versão novamente e realinha a tag Git `v<versao>`.
 
-Caso contrário, exibe mensagem informativa sobre discrepância de versões e encerra o script sem alterações.
+Caso a versão local seja **inferior** à versão publicada no NPM, exibe mensagem informativa e encerra com `exit 1`.
 
 ### 3. Atualização e Sincronização Local
 1. Executa `git pull origin $branchAtual --no-rebase --no-ff --no-squash --no-edit`.
@@ -46,32 +47,24 @@ Caso contrário, exibe mensagem informativa sobre discrepância de versões e en
    - `git commit --no-amend -m "Atualização da versão npm e outras alterações locais"`
    - `git push origin $branchAtual`
 
-### 4. Integração na Branch `master` e Incremento de Versão
-1. Alterna para a branch `master` (`git checkout master`) e sincroniza (`git pull origin master --no-rebase --no-ff --no-squash --no-edit`).
-2. Realiza o merge da branch de trabalho (`$branchAtual`) na `master`:
-   - `git merge --no-ff --no-squash --no-edit "$branchAtual" -m "Merge da branch $branchAtual"`
-   - Valida conflitos via `Verificar-ConflitosMerge`.
-3. Executa `git push origin master`.
-4. Valida se o repositório está limpo via `Verificar-GitLimpo`.
-5. Se não for a primeira publicação, executa `npm version patch` para incrementar a versão patch e gerar a tag Git correspondente.
-6. Atualiza dependências executando `npm install`.
-7. Adiciona os arquivos atualizados `package.json` e `package-lock.json` ao staging:
-   - Realiza commit com `git commit --no-amend -m "Bump version to <novaVersao>"`.
-8. Envia os novos commits e tags para o repositório remoto:
-   - `git push origin master --tags`
+### 4. Integração na Branch `master` e Controle de Versão/Tags
+1. Se `$branchAtual` for diferente de `master`, alterna para `master`, sincroniza via `git pull`, realiza `git merge --no-ff --no-squash --no-edit "$branchAtual"`, valida conflitos via `Verificar-ConflitosMerge` e executa `git push origin master`.
+2. Valida se o repositório está limpo via `Verificar-GitLimpo`.
+3. Caso esteja no modo `$precisaIncrementar`, executa `npm version patch` para incrementar a versão patch e gerar a tag Git correspondente; caso esteja em `$retomarVersaoNaoPublicada`, preserva a versão já incrementada no `package.json`.
+4. Atualiza dependências executando `npm install`.
+5. Verifica alterações em `package.json` e `package-lock.json` (`git status --porcelain`) e, somente se houver modificação pendente, realiza staging e commit `Bump version to <versaoPublicada>`.
+6. Sincroniza commits e tags na `master`:
+   - No modo `$retomarVersaoNaoPublicada`: atualiza a tag `git tag -f "v$versaoPublicada"`, envia `git push origin master` e `git push origin "refs/tags/v$versaoPublicada" --force`.
+   - Nos demais modos: envia `git push origin master --tags`.
 
 ### 5. Sincronização de Retorno para a Branch de Trabalho
-1. Alterna de volta para a branch de trabalho (`git checkout "$branchAtual"`).
-2. Sincroniza via `git pull origin "$branchAtual" --no-rebase --no-ff --no-squash --no-edit`.
-3. Mescla a `master` atualizada de volta na branch de trabalho:
-   - `git merge --no-ff --no-squash --no-edit master -m "Merge da branch master"`
-   - Valida conflitos via `Verificar-ConflitosMerge`.
-4. Envia as atualizações para o remoto: `git push origin "$branchAtual"`.
+Se `$branchAtual` for diferente de `master`:
+1. Alterna de volta para `$branchAtual`, sincroniza via `git pull` e mescla `master` de volta (`git merge --no-ff --no-squash --no-edit master`).
+2. Valida conflitos via `Verificar-ConflitosMerge`, envia `git push origin "$branchAtual"` e executa `npm install`.
 
 ### 6. Build, Empacotamento, Publicação e Depreciação
-1. Executa `npm install` na branch de trabalho.
-2. Executa a compilação do pacote via `npm run build`.
-3. Executa o empacotamento local via `npm pack`.
-4. Publica o pacote no NPM com acesso público: `npm publish --access public`.
-5. Executa a depreciação de versões anteriores à versão minor atual, utilizando como referência o limite calculado a partir da versão inicial capturada (`$versaoAtual`):
-   - `npm deprecate "$nomePacote@<$versaoMajorMinor.0" "Versão obsoleta, use $versaoAtual ou superior"`
+1. Executa a compilação do pacote via `npm run build` (validando `$LASTEXITCODE`).
+2. Executa o empacotamento local via `npm pack` (validando `$LASTEXITCODE`).
+3. Publica o pacote no NPM com acesso público: `npm publish --access public` (validando `$LASTEXITCODE`).
+4. Executa a depreciação de versões anteriores à versão minor publicada (`$versaoPublicada`):
+   - `npm deprecate "$nomePacote@<$versaoMajorMinor.0" "Versão obsoleta, use $versaoPublicada ou superior"`

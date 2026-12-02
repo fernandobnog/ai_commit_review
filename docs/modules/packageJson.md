@@ -10,7 +10,7 @@ O arquivo [`package.json`](file:///d:/GitHub/ai_commit_review/package.json) é o
 | Propriedade | Valor Explícito | Descrição Técnica |
 | :--- | :--- | :--- |
 | `name` | `"ai-commit-review"` | Nome do pacote no ecossistema Node.js / NPM. |
-| `version` | `"1.2.89"` | Versão semântica atual do pacote. |
+| `version` | `"1.2.98"` | Versão semântica atual do pacote. |
 | `type` | `"module"` | Define o padrão nativo de módulos da aplicação como ES Modules (ESM). |
 | `description` | `"AI-powered commit and code analysis from the local Git repository"` | Descrição resumida da funcionalidade do projeto. |
 | `main` | `"dist/bundle.cjs"` | Arquivo principal de distribuição do módulo. |
@@ -42,7 +42,7 @@ O arquivo [`package.json`](file:///d:/GitHub/ai_commit_review/package.json) é o
 | `dotenv` | `^16.4.7` | Carregamento de variáveis de ambiente a partir de arquivos `.env`. |
 | `fs-extra` | `^11.3.0` | Métodos estendidos para manipulação do sistema de arquivos. |
 | `inquirer` | `^12.3.2` | Menus e prompts interativos de entrada no terminal. |
-| `nodemailer` | `^6.9.16` | Envio de e-mails para relatórios e notificações. |
+| `nodemailer` | `^10.6.2` | Envio de e-mails para relatórios e notificações. |
 | `openai` | `^4.104.0` | SDK oficial da OpenAI para chamadas à API de modelos de linguagem. |
 | `uuid` | `^11.0.5` | Geração de identificadores únicos universais (UUIDs). |
 

@@ -87,10 +87,16 @@ if ([string]::IsNullOrEmpty($versaoUltima)) {
 }
 
 
-# Se a versão local for igual à versão do npm (ou se a versão npm não foi encontrada, indicando um novo pacote), procede com o processo de atualização
-if (($versaoAtual -eq $versaoUltima) -or ([string]::IsNullOrEmpty($versaoUltima) -and $versaoAtual)) {
-    if ([string]::IsNullOrEmpty($versaoUltima)) {
+# Define o modo de publicação conforme comparação entre versão local e versão publicada no NPM
+$ehPublicacaoInicial = [string]::IsNullOrEmpty($versaoUltima) -and (-not [string]::IsNullOrEmpty($versaoAtual))
+$precisaIncrementar = (-not $ehPublicacaoInicial) -and ([Version]$versaoAtual -eq [Version]$versaoUltima)
+$retomarVersaoNaoPublicada = (-not $ehPublicacaoInicial) -and ([Version]$versaoAtual -gt [Version]$versaoUltima)
+
+if ($ehPublicacaoInicial -or $precisaIncrementar -or $retomarVersaoNaoPublicada) {
+    if ($ehPublicacaoInicial) {
         Write-Host "Nenhuma versão encontrada no NPM para '$nomePacote'. Prosseguindo com a publicação da versão inicial '$versaoAtual'."
+    } elseif ($retomarVersaoNaoPublicada) {
+        Write-Host "Versão local ($versaoAtual) superior à versão no NPM ($versaoUltima). Retomando publicação pendente sem novo incremento..."
     } else {
         Write-Host "Versões idênticas detectadas (local: $versaoAtual, npm: $versaoUltima). Executando o processo de atualização e publicação..."
     }
@@ -110,108 +116,110 @@ if (($versaoAtual -eq $versaoUltima) -or ([string]::IsNullOrEmpty($versaoUltima)
         Write-Host "Nenhuma alteração não comitada encontrada na branch '$branchAtual'."
     }
 
-    # Muda para a branch master e atualiza
-    Write-Host "Mudando para a branch 'master' e atualizando..."
-    git checkout master
-    git pull origin master --no-rebase --no-ff --no-squash --no-edit
+    if ($branchAtual -ne "master") {
+        Write-Host "Mudando para a branch 'master' e atualizando..."
+        git checkout master
+        git pull origin master --no-rebase --no-ff --no-squash --no-edit
 
-    # Mescla a branch atual na master e verifica por conflitos
-    Write-Host "Mesclando branch '$branchAtual' na 'master'..."
-    try {
-        git merge --no-ff --no-squash --no-edit "$branchAtual" -m "Merge da branch $branchAtual"
-    }
-    catch {
-        Write-Host "Erro: Falha ao mesclar a branch '$branchAtual' na 'master'. Verifique conflitos ou outros problemas."
-        Verificar-ConflitosMerge # Chama a função para uma verificação explícita, embora o catch já indique um problema
-        exit 1
-    }
-    Verificar-ConflitosMerge
+        Write-Host "Mesclando branch '$branchAtual' na 'master'..."
+        try {
+            git merge --no-ff --no-squash --no-edit "$branchAtual" -m "Merge da branch $branchAtual"
+        }
+        catch {
+            Write-Host "Erro: Falha ao mesclar a branch '$branchAtual' na 'master'. Verifique conflitos ou outros problemas."
+            Verificar-ConflitosMerge
+            exit 1
+        }
+        Verificar-ConflitosMerge
 
-    Write-Host "Enviando alterações da 'master' para o repositório remoto..."
-    git push origin master
+        Write-Host "Enviando alterações da 'master' para o repositório remoto..."
+        git push origin master
+    }
 
     # Verifica se o diretório Git está limpo antes de prosseguir
     Verificar-GitLimpo
 
-    # Incrementa a versão (patch) no package.json e gera uma nova tag
-    # Somente incrementa se não for a publicação inicial de uma versão já definida
-    if (-not ([string]::IsNullOrEmpty($versaoUltima))) {
+    # Incrementa a versão (patch) somente quando local == npm
+    if ($precisaIncrementar) {
         Write-Host "Incrementando a versão patch..."
         npm version patch
+    } elseif ($retomarVersaoNaoPublicada) {
+        Write-Host "Mantendo versão '$versaoAtual' já incrementada localmente."
     } else {
         Write-Host "Publicando versão inicial '$versaoAtual' definida no package.json."
-        # Se for uma primeira publicação e a versão já está definida, não precisa de 'npm version patch'
-        # Mas precisamos garantir que as tags sejam criadas se 'npm version' não for chamado.
-        # Normalmente, 'npm version' cria a tag. Se não for chamado, você pode precisar criar a tag manualmente:
-        # $novaVersaoTag = (Get-Content -Raw -Path ".\package.json" | ConvertFrom-Json).version
-        # git tag "v$novaVersaoTag"
-        # Write-Host "Tag v$novaVersaoTag criada manualmente."
-        # No entanto, 'npm publish' geralmente lida bem sem uma tag explícita se 'npm version' não foi usado.
     }
 
     # Atualiza o package-lock.json com a nova versão (e outras dependências)
     Write-Host "Atualizando package-lock.json e instalando dependências..."
     npm install
 
-    # Adiciona o package.json e package-lock.json atualizados
-    Write-Host "Adicionando package.json e package-lock.json atualizados ao commit..."
-    git add .\package.json .\package-lock.json
-    # É uma boa prática fazer um commit específico para a atualização da versão
-    $commitMessage = "Bump version to $((Get-Content -Raw -Path ".\package.json" | ConvertFrom-Json).version)"
-    if (-not ([string]::IsNullOrEmpty($versaoUltima))) { # Só faz commit de bump se 'npm version patch' foi chamado
-         git commit --no-amend -m $commitMessage
+    $versaoPublicada = (Get-Content -Raw -Path ".\package.json" | ConvertFrom-Json).version
+    $arquivosVersaoAlterados = git status --porcelain .\package.json .\package-lock.json
+    if ($arquivosVersaoAlterados) {
+        Write-Host "Adicionando package.json e package-lock.json atualizados ao commit..."
+        git add .\package.json .\package-lock.json
+        git commit --no-amend -m "Bump version to $versaoPublicada"
     }
 
-
-    # Envia a nova versão e as tags para o repositório remoto
-    Write-Host "Enviando nova versão e tags para 'master'..."
-    git push origin master --tags
-
-    # Volta para a branch original, atualiza e mescla a master nela
-    Write-Host "Voltando para a branch '$branchAtual'..."
-    git checkout "$branchAtual"
-    Write-Host "Atualizando branch '$branchAtual' com as últimas alterações remotas..."
-    git pull origin "$branchAtual" --no-rebase --no-ff --no-squash --no-edit
-    Write-Host "Mesclando 'master' na branch '$branchAtual'..."
-    try {
-        git merge --no-ff --no-squash --no-edit master -m "Merge da branch master"
+    # Sincroniza tag e branch master no repositório remoto
+    if ($retomarVersaoNaoPublicada) {
+        Write-Host "Atualizando tag v$versaoPublicada e enviando 'master' para o remoto..."
+        git tag -f "v$versaoPublicada"
+        git push origin master
+        git push origin "refs/tags/v$versaoPublicada" --force
+    } else {
+        Write-Host "Enviando nova versão e tags para 'master'..."
+        git push origin master --tags
     }
-    catch {
-        Write-Host "Erro: Falha ao mesclar a branch 'master' na branch '$branchAtual'. Verifique conflitos ou outros problemas."
+
+    # Se partiu de outra branch, volta para ela, atualiza e mescla a master nela
+    if ($branchAtual -ne "master") {
+        Write-Host "Voltando para a branch '$branchAtual'..."
+        git checkout "$branchAtual"
+        Write-Host "Atualizando branch '$branchAtual' com as últimas alterações remotas..."
+        git pull origin "$branchAtual" --no-rebase --no-ff --no-squash --no-edit
+        Write-Host "Mesclando 'master' na branch '$branchAtual'..."
+        try {
+            git merge --no-ff --no-squash --no-edit master -m "Merge da branch master"
+        }
+        catch {
+            Write-Host "Erro: Falha ao mesclar a branch 'master' na branch '$branchAtual'. Verifique conflitos ou outros problemas."
+            Verificar-ConflitosMerge
+            exit 1
+        }
         Verificar-ConflitosMerge
-        exit 1
+
+        Write-Host "Enviando alterações da branch '$branchAtual' para o repositório remoto..."
+        git push origin "$branchAtual"
+
+        Write-Host "Executando npm install na branch '$branchAtual' após o merge..."
+        npm install
     }
-    Verificar-ConflitosMerge
-
-    Write-Host "Enviando alterações da branch '$branchAtual' para o repositório remoto..."
-    git push origin "$branchAtual"
-
-    # npm install novamente pode ser necessário se o merge trouxe mudanças que afetam dependências
-    Write-Host "Executando npm install na branch '$branchAtual' após o merge..."
-    npm install
 
     Write-Host "Executando o build do pacote..."
     npm run build
-    
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
     Write-Host "Empacotando o projeto..."
     npm pack
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     Write-Host "Publicando o pacote no npm..."
     npm publish --access public
-    
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
     # Deprecar versões antigas automaticamente
     Write-Host "Deprecando versões antigas..."
-    $versaoAtualObj = [Version]$versaoAtual
-    $versaoMajorMinor = "$($versaoAtualObj.Major).$($versaoAtualObj.Minor)"
-    npm deprecate "$nomePacote@<$versaoMajorMinor.0" "Versão obsoleta, use $versaoAtual ou superior"
-    
+    $versaoPublicadaObj = [Version]$versaoPublicada
+    $versaoMajorMinor = "$($versaoPublicadaObj.Major).$($versaoPublicadaObj.Minor)"
+    npm deprecate "$nomePacote@<$versaoMajorMinor.0" "Versão obsoleta, use $versaoPublicada ou superior"
+
     Write-Host "Processo de atualização e publicação concluído com sucesso!"
 }
 else {
-    Write-Host "A versão no package.json ($versaoAtual) é diferente da última versão no npm ($versaoUltima) e não é uma publicação inicial."
-    Write-Host "Verifique as versões. Se a versão local for mais antiga, atualize-a. Se for mais nova e não publicada, o script pode precisar de ajustes ou você pode publicá-la manualmente."
-    # Você pode querer adicionar lógica aqui para lidar com o caso de $versaoAtual > $versaoUltima
-    # Por exemplo, perguntar ao usuário se deseja publicar essa versão mais nova.
+    Write-Host "A versão no package.json ($versaoAtual) é inferior à última versão no npm ($versaoUltima)."
+    Write-Host "Atualize a versão local antes de publicar."
+    exit 1
 }
 
 Write-Host "Script finalizado."
