@@ -1,4 +1,8 @@
-﻿# Define o comportamento de erro para parar a execução em caso de falha
+﻿param(
+    [string]$Otp = ""
+)
+
+# Define o comportamento de erro para parar a execução em caso de falha
 $ErrorActionPreference = "Stop"
 
 # Função para verificar se o diretório Git está limpo.
@@ -205,14 +209,22 @@ if ($ehPublicacaoInicial -or $precisaIncrementar -or $retomarVersaoNaoPublicada)
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     Write-Host "Publicando o pacote no npm..."
-    npm publish --access public
+    if (-not [string]::IsNullOrEmpty($Otp)) {
+        npm publish --access public --otp $Otp
+    } else {
+        npm publish --access public
+    }
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     # Deprecar versões antigas automaticamente
     Write-Host "Deprecando versões antigas..."
     $versaoPublicadaObj = [Version]$versaoPublicada
     $versaoMajorMinor = "$($versaoPublicadaObj.Major).$($versaoPublicadaObj.Minor)"
-    npm deprecate "$nomePacote@<$versaoMajorMinor.0" "Versão obsoleta, use $versaoPublicada ou superior"
+    if (-not [string]::IsNullOrEmpty($Otp)) {
+        npm deprecate "$nomePacote@<$versaoMajorMinor.0" "Versão obsoleta, use $versaoPublicada ou superior" --otp $Otp
+    } else {
+        npm deprecate "$nomePacote@<$versaoMajorMinor.0" "Versão obsoleta, use $versaoPublicada ou superior"
+    }
 
     Write-Host "Processo de atualização e publicação concluído com sucesso!"
 }

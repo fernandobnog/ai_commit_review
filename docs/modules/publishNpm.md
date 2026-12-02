@@ -5,8 +5,9 @@ O script PowerShell [`publish-npm.ps1`](file:///d:/GitHub/ai_commit_review/publi
 
 ---
 
-## ⚙️ Configurações Iniciais do PowerShell
+## ⚙️ Parâmetros e Configurações Iniciais do PowerShell
 
+- **`param([string]$Otp = "")`**: Parâmetro opcional para informar código OTP de autenticação em dois fatores (2FA) em ambientes não interativos (`npm run publish-npm -- -Otp <codigo>`), repassado para `npm publish` e `npm deprecate`.
 - **`$ErrorActionPreference = "Stop"`**: Interrompe imediatamente a execução do script caso ocorra qualquer erro em um comando.
 
 ---
