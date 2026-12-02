@@ -86,7 +86,8 @@ test("commitStaged.js - Cobertura 100% de Linhas, Branches e Funções (Padrão 
       ])
     };
 
-    await commitStaged(depsAbort);
+    const result = await commitStaged(depsAbort);
+    assert.equal(result, false);
   });
 
   await t.test("commitStaged deve tratar fluxo feliz com push e sem push", async () => {

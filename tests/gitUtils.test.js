@@ -16,6 +16,7 @@ test("gitUtils.js - Validação de Re-exportação do Módulo Fachada (Padrão A
       "getRepositoryDiff",
       "getStagedFileDiff",
       "getStagedFilesDiffs",
+      "assertSafeBranchName",
       "getCurrentBranch",
       "listBranches",
       "pullChanges",
@@ -33,6 +34,8 @@ test("gitUtils.js - Validação de Re-exportação do Módulo Fachada (Padrão A
     for (const fnName of exportedFunctions) {
       assert.equal(typeof gitUtils[fnName], "function", `A função ${fnName} deve ser re-exportada em gitUtils.js`);
     }
+    assert.equal(gitUtils.SAFE_PULL_CMD, "git pull --no-rebase --no-ff --no-squash --no-edit");
+    assert.equal(gitUtils.SAFE_MERGE_FLAGS, "--no-ff --no-squash --no-edit");
   });
 
   await t.test("funções re-exportadas em gitUtils devem ser executáveis sem exceção com mocks de isolamento", () => {

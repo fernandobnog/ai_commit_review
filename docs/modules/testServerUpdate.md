@@ -1,7 +1,7 @@
 # 📄 Documentação do Módulo: `src/testServerUpdate.js`
 
 ## 📌 Visão Geral
-O módulo `src/testServerUpdate.js` implementa o comando `acr updateTestServer`. Ele automatiza o fluxo de atualização e implantação para o ambiente de testes de projetos dockerizados, abrangendo validação/atualização do arquivo de versão (`versao.txt`), criação de commit assistido por IA, mesclagem entre as branches de desenvolvimento (`develop`) e testes (`teste`), envio para o repositório remoto (`push`) e retorno à branch `develop`.
+O módulo `src/testServerUpdate.js` implementa o comando `acr updateTestServer`. Ele automatiza o fluxo de atualização e implantação para o ambiente de testes de projetos dockerizados, abrangendo validação/atualização do arquivo de versão (`versao.txt`), criação de commit assistido por IA, mesclagem preservando a linha histórica (`--no-ff --no-squash --no-edit`) entre a branch atual, `develop` e `teste`, envio para o repositório remoto (`push`) e retorno automático à branch original de trabalho.
 
 ---
 
@@ -38,21 +38,22 @@ O módulo `src/testServerUpdate.js` implementa o comando `acr updateTestServer`.
 
 ### 2. Criação do Commit (`createCommit`)
 - Executa o fluxo completo do módulo `createCommit.js` para realizar o staging e a mensagem de commit assistida por IA.
+- Se o usuário abortar o commit (`createCommit` retorna `false`), o fluxo de atualização para teste é cancelado imediatamente sem executar merges ou levar alterações pendentes para `develop`/`teste`.
 
-### 3. Integração e Merge de Branches (`mergeToTest`)
-- Obtém a branch atual via `getCurrentBranch()`.
-- Se a branch atual for `'test'`, exibe mensagem e encerra a etapa de merge.
-- Se a branch atual for `'develop'`, executa `mergeBranch('develop', 'teste')`.
-- Para outras branches, executa `mergeBranch(currentBranch, 'develop')`, em seguida `mergeBranch('develop', 'teste')` e alterna para a branch `'teste'`.
+### 3. Integração e Merge de Branches com Preservação de Histórico (`mergeToTest`)
+- Obtém e valida a branch atual via `getCurrentBranch(deps)` (lançando erro caso seja vazia ou `'unknown'`).
+- Se a branch atual for `'test'` ou `'teste'`, executa `mergeBranch(currentBranch, 'develop', deps)` com `--no-ff --no-squash --no-edit` para sincronizar a branch de teste com `develop` sem perder a linha histórica, retornando a branch original.
+- Se a branch atual for `'develop'`, executa `mergeBranch('develop', 'teste', deps)` com `--no-ff --no-squash --no-edit` e retorna `'develop'`.
+- Para branches de feature/outras branches, executa `mergeBranch(currentBranch, 'develop', deps)`, em seguida `mergeBranch('develop', 'teste', deps)` (ambos com `--no-ff --no-squash --no-edit`), garante presença na branch `'teste'` e retorna o nome da branch original (`currentBranch`).
 
-### 4. Finalização (`pushChanges` e Troca para Develop)
-- Executa `pushChanges()` (`git push`).
-- Alterna novamente para a branch `'develop'` via `switchBranch('develop')`.
+### 4. Finalização (`pushChanges` e Retorno à Branch Original)
+- Executa `pushChanges(deps)` (`git push` com auto-upstream se necessário).
+- Retorna automaticamente para a branch original de trabalho (`switchBranch(originalBranch, deps)`), evitando que o desenvolvedor permaneça indevidamente em `develop` após atualizar a partir de uma feature branch.
 
 ---
 
 ### `updateServerToTest(deps = {})`
-- **Descrição**: Função assíncrona principal que executa a sequência: `dockerCheck` ➔ `createCommit` ➔ `mergeToTest` ➔ `pushChanges` ➔ `switchBranch('develop')`.
+- **Descrição**: Função assíncrona principal que executa a sequência: `dockerCheck` ➔ `createCommit` (cancelando se abortado) ➔ `mergeToTest` ➔ `pushChanges` ➔ `switchBranch(originalBranch)`.
 
 ---
 

@@ -108,23 +108,37 @@ export async function dockerCheck(deps = {}) {
   return true;
 }
 
+function isTestBranch(branch) {
+  return branch === 'test' || branch === 'teste';
+}
+
+async function resolveCurrentBranch(d, deps) {
+  const currentBranch = await d.getCurrentBranchFn(deps);
+  if (!currentBranch || currentBranch === 'unknown') {
+    throw new Error('Could not determine the current branch.');
+  }
+  return currentBranch;
+}
+
 export async function mergeToTest(deps = {}) {
   const d = getDeps(deps);
-  const currentBranch = await d.getCurrentBranchFn();
+  const currentBranch = await resolveCurrentBranch(d, deps);
 
-  if (currentBranch === 'test' || currentBranch === 'teste') {
-    console.log(chalk.green('You are already on the test branch.'));
-    return;
+  if (isTestBranch(currentBranch)) {
+    console.log(chalk.blue(`ℹ️ Already on '${currentBranch}'. Syncing '${currentBranch}' into 'develop' with --no-ff...`));
+    await d.mergeBranchFn(currentBranch, 'develop', deps);
+    return currentBranch;
   }
 
   if (currentBranch === 'develop') {
-    await d.mergeBranchFn('develop', 'teste');
-    return;
+    await d.mergeBranchFn('develop', 'teste', deps);
+    return currentBranch;
   }
 
-  await d.mergeBranchFn(currentBranch, 'develop');
-  await d.mergeBranchFn('develop', 'teste');
-  await d.switchBranchFn('teste');
+  await d.mergeBranchFn(currentBranch, 'develop', deps);
+  await d.mergeBranchFn('develop', 'teste', deps);
+  await d.switchBranchFn('teste', deps);
+  return currentBranch;
 }
 
 export async function updateServerToTest(deps = {}) {
@@ -135,10 +149,15 @@ export async function updateServerToTest(deps = {}) {
       return;
     }
 
-    await d.createCommitFn(deps);
-    await mergeToTest(deps);
-    d.pushChangesFn();
-    d.switchBranchFn('develop');
+    const commitResult = await d.createCommitFn(deps);
+    if (commitResult === false) {
+      console.log(chalk.yellow('⚠️ Test server update cancelled because commit was aborted.'));
+      return;
+    }
+
+    const originalBranch = await mergeToTest(deps);
+    d.pushChangesFn(deps);
+    d.switchBranchFn(originalBranch, deps);
   } catch (err) {
     console.error(chalk.red("❌ Error during test server update:"), err.message || err);
     throw err;

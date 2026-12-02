@@ -96,7 +96,8 @@ test("createCommit.js - Cobertura 100% de Linhas, Branches e Funções (Padrão 
       ])
     };
 
-    await createCommit(depsAbort);
+    const result = await createCommit(depsAbort);
+    assert.equal(result, false);
   });
 
   await t.test("createCommit deve tratar fluxo feliz com push e sem push", async () => {

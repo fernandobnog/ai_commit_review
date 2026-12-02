@@ -2,6 +2,8 @@
 import chalk from "chalk";
 import inquirer from "inquirer";
 import {
+  SAFE_MERGE_FLAGS,
+  assertSafeBranchName,
   getCurrentBranch,
   listBranches,
   switchBranch,
@@ -105,8 +107,10 @@ export function validateBranches(currentBranch, targetBranch) {
   if (!targetBranch || typeof targetBranch !== "string") {
     throw new Error("Target branch is required.");
   }
-  if (currentBranch.trim() === targetBranch.trim()) {
-    const errorMsg = `Cannot merge branch '${currentBranch}' into itself.`;
+  const safeCurrent = assertSafeBranchName(currentBranch);
+  const safeTarget = assertSafeBranchName(targetBranch);
+  if (safeCurrent === safeTarget) {
+    const errorMsg = `Cannot merge branch '${safeCurrent}' into itself.`;
     console.error(chalk.red(`❌ ${errorMsg}`));
     throw new Error(errorMsg);
   }
@@ -115,9 +119,10 @@ export function validateBranches(currentBranch, targetBranch) {
 export function getBranchDivergence(sourceBranch, targetBranch, deps = {}) {
   const d = getDeps(deps);
   try {
-    d.executeGitCommandFn(`git fetch origin ${targetBranch}`, deps);
-    const behindRaw = d.executeGitCommandFn(`git rev-list --count HEAD..origin/${targetBranch}`, deps);
-    const aheadRaw = d.executeGitCommandFn(`git rev-list --count origin/${targetBranch}..HEAD`, deps);
+    const safeTarget = assertSafeBranchName(targetBranch);
+    d.executeGitCommandFn(`git fetch origin "${safeTarget}"`, deps);
+    const behindRaw = d.executeGitCommandFn(`git rev-list --count "HEAD..origin/${safeTarget}"`, deps);
+    const aheadRaw = d.executeGitCommandFn(`git rev-list --count "origin/${safeTarget}..HEAD"`, deps);
     return {
       behind: parseInt(behindRaw, 10) || 0,
       ahead: parseInt(aheadRaw, 10) || 0,
@@ -131,6 +136,7 @@ async function handleSyncConflicts(targetBranch, deps) {
   const d = getDeps(deps);
   try {
     await d.verifyConflictsFn(deps);
+    d.executeGitCommandFn("git commit --no-edit --no-verify --no-amend", deps);
   } catch (err) {
     console.log(chalk.yellow(`⚠️ Conflicts unresolved during sync from '${targetBranch}'. Aborting merge...`));
     d.executeGitCommandFn("git merge --abort", deps);
@@ -140,12 +146,14 @@ async function handleSyncConflicts(targetBranch, deps) {
 
 export async function syncTargetIntoSource(sourceBranch, targetBranch, deps = {}) {
   const d = getDeps(deps);
-  console.log(chalk.blue(`ℹ️ Syncing latest '${targetBranch}' changes into '${sourceBranch}'...`));
+  const safeSource = assertSafeBranchName(sourceBranch);
+  const safeTarget = assertSafeBranchName(targetBranch);
+  console.log(chalk.blue(`ℹ️ Syncing latest '${safeTarget}' changes into '${safeSource}'...`));
   try {
-    d.executeGitCommandFn(`git merge origin/${targetBranch} -m "Sync ${targetBranch} into ${sourceBranch}"`, deps);
-    console.log(chalk.green(`✔ '${targetBranch}' successfully merged into '${sourceBranch}'.`));
+    d.executeGitCommandFn(`git merge ${SAFE_MERGE_FLAGS} -m "Sync ${safeTarget} into ${safeSource}" "origin/${safeTarget}"`, deps);
+    console.log(chalk.green(`✔ '${safeTarget}' successfully merged into '${safeSource}'.`));
   } catch (mergeError) {
-    await handleSyncConflicts(targetBranch, deps);
+    await handleSyncConflicts(safeTarget, deps);
   }
   d.pushChangesFn(deps);
 }
@@ -154,6 +162,7 @@ async function handleTargetConflicts(sourceBranch, deps) {
   const d = getDeps(deps);
   try {
     await d.verifyConflictsFn(deps);
+    d.executeGitCommandFn("git commit --no-edit --no-verify --no-amend", deps);
   } catch (err) {
     console.log(chalk.yellow(`⚠️ Conflicts unresolved merging '${sourceBranch}'. Aborting merge...`));
     d.executeGitCommandFn("git merge --abort", deps);
@@ -164,18 +173,18 @@ async function handleTargetConflicts(sourceBranch, deps) {
 
 export async function executeBranchMerge(sourceBranch, targetBranch, deps = {}) {
   const d = getDeps(deps);
-  console.log(chalk.blue(`ℹ️ Switching to '${targetBranch}' and pulling latest remote updates...`));
-  d.switchBranchFn(targetBranch, deps);
+  const safeSource = assertSafeBranchName(sourceBranch);
+  const safeTarget = assertSafeBranchName(targetBranch);
+  console.log(chalk.blue(`ℹ️ Switching to '${safeTarget}' and pulling latest remote updates...`));
+  d.switchBranchFn(safeTarget, deps);
   d.pullChangesFn(deps);
-
-  console.log(chalk.blue(`ℹ️ Creating merge commit from '${sourceBranch}' into '${targetBranch}'...`));
+  console.log(chalk.blue(`ℹ️ Creating merge commit from '${safeSource}' into '${safeTarget}'...`));
   try {
-    d.executeGitCommandFn(`git merge --no-ff -m "Merge branch '${sourceBranch}' into ${targetBranch}" "${sourceBranch}"`, deps);
+    d.executeGitCommandFn(`git merge ${SAFE_MERGE_FLAGS} -m "Merge branch '${safeSource}' into ${safeTarget}" "${safeSource}"`, deps);
   } catch (mergeError) {
-    await handleTargetConflicts(sourceBranch, deps);
+    await handleTargetConflicts(safeSource, deps);
   }
-
-  console.log(chalk.green(`✔ Successfully merged '${sourceBranch}' into '${targetBranch}'.`));
+  console.log(chalk.green(`✔ Successfully merged '${safeSource}' into '${safeTarget}'.`));
   d.pushChangesFn(deps);
 }
 
@@ -226,6 +235,7 @@ export async function executeMergeFlow(specifiedTarget = null, deps = {}) {
 
   d.pullChangesFn(deps);
   await checkAndSyncDivergence(currentBranch, targetBranch, deps);
+  d.pushChangesFn(deps);
   await executeBranchMerge(currentBranch, targetBranch, deps);
   console.log(chalk.green(`🎉 Branch '${currentBranch}' integrated into '${targetBranch}' with merge commit!`));
 

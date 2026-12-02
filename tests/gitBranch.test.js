@@ -7,6 +7,10 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 import {
+  SAFE_PULL_CMD,
+  SAFE_MERGE_FLAGS,
+  isValidBranchName,
+  assertSafeBranchName,
   getDeps,
   getCurrentBranch,
   listBranches,
@@ -83,10 +87,25 @@ test("gitBranch.js - Cobertura 100% de Gerenciamento de Branches (Padrão AAA)",
     assert.deepEqual(erro, []);
   });
 
-  await t.test("pullChanges e pushChanges devem executar comandos e tratar erros", () => {
+  await t.test("isValidBranchName e assertSafeBranchName devem validar nomes seguros e rejeitar caracteres de shell", () => {
+    // Arrange & Act & Assert
+    assert.equal(SAFE_PULL_CMD, "git pull --no-rebase --no-ff --no-squash --no-edit");
+    assert.equal(SAFE_MERGE_FLAGS, "--no-ff --no-squash --no-edit");
+    assert.equal(isValidBranchName("feature/nova-tela"), true);
+    assert.equal(isValidBranchName("release/v1.2.3"), true);
+    assert.equal(isValidBranchName("feature;rm -rf /"), false);
+    assert.equal(isValidBranchName(""), false);
+    assert.equal(isValidBranchName(null), false);
+    assert.equal(assertSafeBranchName("  develop  "), "develop");
+    assert.throws(() => assertSafeBranchName("bad$(whoami)"), /Invalid or unsafe branch name/);
+  });
+
+  await t.test("pullChanges e pushChanges devem executar comandos com flags de historico e tratar erros e upstream", () => {
+    // Arrange & Act: pullChanges com flags seguras
     let pullCmd = "";
     pullChanges({ executeGitCommandFn: (cmd) => { pullCmd = cmd; return ""; } });
-    assert.equal(pullCmd, "git pull --no-rebase");
+    // Assert
+    assert.equal(pullCmd, "git pull --no-rebase --no-ff --no-squash --no-edit");
 
     // Pull com erro comum
     assert.throws(
@@ -102,9 +121,34 @@ test("gitBranch.js - Cobertura 100% de Gerenciamento de Branches (Padrão AAA)",
       () => pullChanges({ executeGitCommandFn: () => { throw "fatal: The current branch has no upstream branch."; } })
     );
 
+    // Act 3: pushChanges sucesso normal
     let pushCmd = "";
     pushChanges({ executeGitCommandFn: (cmd) => { pushCmd = cmd; return ""; } });
     assert.equal(pushCmd, "git push");
+
+    // Act 4: pushChanges sem upstream cria tracking automatico com -u origin
+    const upstreamCmds = [];
+    pushChanges({
+      executeGitCommandFn: (cmd) => {
+        upstreamCmds.push(cmd);
+        if (cmd === "git push") throw new Error("fatal: The current branch feature/x has no upstream branch.");
+        if (cmd === "git branch --show-current") return "feature/x";
+        return "";
+      }
+    });
+    assert.ok(upstreamCmds.includes('git push -u origin "feature/x"'));
+
+    // Act 5: pushChanges sem upstream quando branch e desconhecida relanca erro
+    assert.throws(
+      () => pushChanges({
+        executeGitCommandFn: (cmd) => {
+          if (cmd === "git push") throw new Error("fatal: The current branch has no upstream branch.");
+          if (cmd === "git branch --show-current") return "unknown";
+          return "";
+        }
+      }),
+      /has no upstream branch/
+    );
 
     assert.throws(
       () => pushChanges({ executeGitCommandFn: () => { throw new Error("Push Fail"); } }),
@@ -114,18 +158,22 @@ test("gitBranch.js - Cobertura 100% de Gerenciamento de Branches (Padrão AAA)",
     // isNoTrackingError utilitário
     assert.equal(isNoTrackingError(), false);
     assert.equal(isNoTrackingError(undefined), false);
+    assert.equal(isNoTrackingError(null), false);
     assert.equal(isNoTrackingError(""), false);
+    assert.equal(isNoTrackingError(new Error("no tracking information")), true);
+    assert.equal(isNoTrackingError({}), false);
     assert.equal(isNoTrackingError("There is no tracking information for the current branch."), true);
     assert.equal(isNoTrackingError("fatal: The current branch has no upstream branch."), true);
     assert.equal(isNoTrackingError("fatal: couldn't find remote ref main"), true);
     assert.equal(isNoTrackingError("Outro erro qualquer"), false);
   });
 
-  await t.test("switchBranch deve validar parâmetros e lidar com stash e erros", async () => {
-    // Act 1: Nome de branch inválido
+  await t.test("switchBranch deve validar parâmetros e lidar com stash, mesma branch e erros", async () => {
+    // Act 1: Nome de branch inválido ou inseguro
     switchBranch(null);
     switchBranch(123);
     switchBranch("   ");
+    switchBranch("dev;rm -rf /");
 
     // Act 2: Troca com uncommitted changes (hadStash = true) e rev-parse retornando null
     const executedCmds = [];
@@ -140,9 +188,23 @@ test("gitBranch.js - Cobertura 100% de Gerenciamento de Branches (Padrão AAA)",
     switchBranch("feature/teste", depsStash);
     assert.ok(executedCmds.includes("git stash"));
     assert.ok(executedCmds.includes('git checkout "feature/teste"'));
+    assert.ok(executedCmds.includes(SAFE_PULL_CMD));
     assert.ok(executedCmds.includes("git stash pop"));
 
-    // Act 3: Troca sem uncommitted changes (hadStash = false) e status retornando null
+    // Act 3: Ja na mesma branch (nao executa git checkout redundante)
+    const sameBranchCmds = [];
+    switchBranch("develop", {
+      executeGitCommandFn: (cmd) => {
+        sameBranchCmds.push(cmd);
+        if (cmd === "git rev-parse --abbrev-ref HEAD") return "develop";
+        if (cmd === "git status --porcelain") return "";
+        return "";
+      }
+    });
+    assert.ok(!sameBranchCmds.some((c) => c.startsWith("git checkout")));
+    assert.ok(sameBranchCmds.includes(SAFE_PULL_CMD));
+
+    // Act 4: Troca sem uncommitted changes (hadStash = false) e status retornando null
     const executedCmdsNoStash = [];
     const depsNoStash = {
       executeGitCommandFn: (cmd) => {
@@ -155,7 +217,7 @@ test("gitBranch.js - Cobertura 100% de Gerenciamento de Branches (Padrão AAA)",
     switchBranch("feature/teste", depsNoStash);
     assert.ok(!executedCmdsNoStash.includes("git stash"));
 
-    // Act 4: Erro com objeto Error ao mudar de branch
+    // Act 5: Erro com objeto Error ao mudar de branch
     assert.throws(
       () => switchBranch("feature/erro", {
         executeGitCommandFn: (cmd) => {
@@ -166,7 +228,7 @@ test("gitBranch.js - Cobertura 100% de Gerenciamento de Branches (Padrão AAA)",
       /Checkout Fail/
     );
 
-    // Act 5: Erro primitivo (sem propriedade .message) ao mudar de branch
+    // Act 6: Erro primitivo (sem propriedade .message) ao mudar de branch
     assert.throws(
       () => switchBranch("feature/erro_str", {
         executeGitCommandFn: (cmd) => {
@@ -210,7 +272,7 @@ test("gitBranch.js - Cobertura 100% de Gerenciamento de Branches (Padrão AAA)",
     );
   });
 
-  await t.test("mergeBranch deve sincronizar origem/destino, mesclar com --no-ff e enviar ao remoto", async () => {
+  await t.test("mergeBranch deve sincronizar origem/destino, mesclar com --no-ff --no-squash --no-edit e rejeitar self-merge", async () => {
     // Arrange
     const executedCmds = [];
     const deps = {
@@ -226,11 +288,14 @@ test("gitBranch.js - Cobertura 100% de Gerenciamento de Branches (Padrão AAA)",
     // Assert
     assert.ok(executedCmds.includes('git checkout "dev"'));
     assert.ok(executedCmds.includes('git checkout "main"'));
-    assert.ok(executedCmds.includes('git merge --no-ff --no-edit "dev"'));
-    const mergeIndex = executedCmds.indexOf('git merge --no-ff --no-edit "dev"');
+    assert.ok(executedCmds.includes('git merge --no-ff --no-squash --no-edit "dev"'));
+    const mergeIndex = executedCmds.indexOf('git merge --no-ff --no-squash --no-edit "dev"');
     assert.ok(executedCmds.indexOf("git push") < mergeIndex, "deve enviar a branch de origem antes do merge");
     assert.ok(executedCmds.lastIndexOf("git push") > mergeIndex, "deve enviar o merge ao remoto");
-    assert.ok(executedCmds.lastIndexOf("git pull --no-rebase") > mergeIndex, "deve atualizar o destino após o merge");
+    assert.ok(executedCmds.lastIndexOf(SAFE_PULL_CMD) > mergeIndex, "deve atualizar o destino após o merge com flags seguras");
+
+    // Assert: bloqueio de merge na mesma branch
+    await assert.rejects(() => mergeBranch("develop", "develop", deps), /Cannot merge branch 'develop' into itself/);
   });
 
   await t.test("checkConflicts e getConflictDiff devem identificar conflitos de merge", () => {

@@ -1,4 +1,4 @@
-# Define o comportamento de erro para parar a execução em caso de falha
+﻿# Define o comportamento de erro para parar a execução em caso de falha
 $ErrorActionPreference = "Stop"
 
 # Função para verificar se o diretório Git está limpo.
@@ -97,13 +97,13 @@ if (($versaoAtual -eq $versaoUltima) -or ([string]::IsNullOrEmpty($versaoUltima)
 
     # Atualiza a branch atual
     Write-Host "Atualizando branch '$branchAtual'..."
-    git pull origin $branchAtual --no-rebase
+    git pull origin $branchAtual --no-rebase --no-ff --no-squash --no-edit
 
     $gitStatusPorcelain = git status --porcelain
     if ($gitStatusPorcelain) {
         Write-Host "Commitando alterações locais na branch '$branchAtual'..."
         git add .
-        git commit -m "Atualização da versão npm e outras alterações locais"
+        git commit --no-amend -m "Atualização da versão npm e outras alterações locais"
         git push origin $branchAtual
     }
     else {
@@ -113,12 +113,12 @@ if (($versaoAtual -eq $versaoUltima) -or ([string]::IsNullOrEmpty($versaoUltima)
     # Muda para a branch master e atualiza
     Write-Host "Mudando para a branch 'master' e atualizando..."
     git checkout master
-    git pull origin master --no-rebase
+    git pull origin master --no-rebase --no-ff --no-squash --no-edit
 
     # Mescla a branch atual na master e verifica por conflitos
     Write-Host "Mesclando branch '$branchAtual' na 'master'..."
     try {
-        git merge --no-ff "$branchAtual" -m "Merge da branch $branchAtual"
+        git merge --no-ff --no-squash --no-edit "$branchAtual" -m "Merge da branch $branchAtual"
     }
     catch {
         Write-Host "Erro: Falha ao mesclar a branch '$branchAtual' na 'master'. Verifique conflitos ou outros problemas."
@@ -159,7 +159,7 @@ if (($versaoAtual -eq $versaoUltima) -or ([string]::IsNullOrEmpty($versaoUltima)
     # É uma boa prática fazer um commit específico para a atualização da versão
     $commitMessage = "Bump version to $((Get-Content -Raw -Path ".\package.json" | ConvertFrom-Json).version)"
     if (-not ([string]::IsNullOrEmpty($versaoUltima))) { # Só faz commit de bump se 'npm version patch' foi chamado
-         git commit -m $commitMessage
+         git commit --no-amend -m $commitMessage
     }
 
 
@@ -171,10 +171,10 @@ if (($versaoAtual -eq $versaoUltima) -or ([string]::IsNullOrEmpty($versaoUltima)
     Write-Host "Voltando para a branch '$branchAtual'..."
     git checkout "$branchAtual"
     Write-Host "Atualizando branch '$branchAtual' com as últimas alterações remotas..."
-    git pull origin "$branchAtual" --no-rebase
+    git pull origin "$branchAtual" --no-rebase --no-ff --no-squash --no-edit
     Write-Host "Mesclando 'master' na branch '$branchAtual'..."
     try {
-        git merge --no-ff master -m "Merge da branch master"
+        git merge --no-ff --no-squash --no-edit master -m "Merge da branch master"
     }
     catch {
         Write-Host "Erro: Falha ao mesclar a branch 'master' na branch '$branchAtual'. Verifique conflitos ou outros problemas."

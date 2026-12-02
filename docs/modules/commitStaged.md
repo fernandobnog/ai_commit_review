@@ -29,7 +29,7 @@ O módulo `src/commitStaged.js` implementa o comando `acr commit`. Diferente do 
    - Confirma a branch ativa ou permite alternar para outra branch local.
 
 2. **Sincronização Remota (`pullChanges`)**:
-   - Executa `git pull --no-rebase`.
+   - Executa `git pull --no-rebase --no-ff --no-squash --no-edit`.
 
 3. **Verificação de Conflitos (`verifyConflicts`)**:
    - Checa a existência de conflitos no repositório (`checkConflicts`) e permite resolução manual ou via `git mergetool`.
@@ -43,11 +43,11 @@ O módulo `src/commitStaged.js` implementa o comando `acr commit`. Diferente do 
    - Grava a mensagem em arquivo temporário `commit_message.txt` e abre o editor do Git (`commitChangesWithEditor`) para revisão final.
 
 6. **Confirmação ou Aborto do Commit (`undoLastCommitSoft`)**:
-   - Pergunta se o usuário deseja abortar o commit. Caso afirmativo, executa `undoLastCommitSoft()` (`git reset --soft HEAD~1`) e encerra o processo.
+   - Pergunta se o usuário deseja abortar o commit. Caso afirmativo, executa `undoLastCommitSoft()` (`git reset --soft HEAD~1`) e retorna `false`.
 
 7. **Push Remoto (`pullChanges` + `pushChanges`)**:
    - Pergunta se o usuário deseja enviar as alterações para o repositório remoto.
-   - Se confirmado, executa `pullChanges()` (`git pull --no-rebase`) antes de `pushChanges()` (`git push`), evitando bifurcações e merges inesperados.
+   - Se confirmado, executa `pullChanges()` (`git pull --no-rebase --no-ff --no-squash --no-edit`) antes de `pushChanges()` (`git push`), preservando integralmente a linha histórica. Retorna `true` ao finalizar.
 
 ---
 

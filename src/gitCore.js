@@ -71,7 +71,7 @@ export function undoLastCommitSoft(deps = {}) {
 export function commitChangesWithEditor(tempFilePath, deps = {}) {
   const d = getDeps(deps);
   try {
-    d.execSyncFn(`git commit --edit --file="${tempFilePath}" --no-verify`, { stdio: "inherit" });
+    d.execSyncFn(`git commit --edit --file="${tempFilePath}" --no-verify --no-amend`, { stdio: "inherit" });
     console.log(chalk.green("✔ Commit successfully made!"));
   } catch (error) {
     console.error(chalk.red("❌ Error making commit:"), error.message);
@@ -85,7 +85,7 @@ export function commitChangesWithEditor(tempFilePath, deps = {}) {
 export function commitDirectlyWithMessageFile(tempFilePath, deps = {}) {
   const d = getDeps(deps);
   try {
-    d.execSyncFn(`git commit --file="${tempFilePath}" --no-verify`, { stdio: "inherit" });
+    d.execSyncFn(`git commit --file="${tempFilePath}" --no-verify --no-amend`, { stdio: "inherit" });
     console.log(chalk.green("✔ Commit successfully made!"));
   } catch (error) {
     console.error(chalk.red("❌ Error making direct commit:"), error.message);

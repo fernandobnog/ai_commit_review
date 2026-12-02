@@ -40,31 +40,31 @@ O script só prossegue com a publicação se:
 Caso contrário, exibe mensagem informativa sobre discrepância de versões e encerra o script sem alterações.
 
 ### 3. Atualização e Sincronização Local
-1. Executa `git pull origin $branchAtual --no-rebase`.
+1. Executa `git pull origin $branchAtual --no-rebase --no-ff --no-squash --no-edit`.
 2. Se houver alterações não commitadas na branch atual (`git status --porcelain`), executa:
    - `git add .`
-   - `git commit -m "Atualização da versão npm e outras alterações locais"`
+   - `git commit --no-amend -m "Atualização da versão npm e outras alterações locais"`
    - `git push origin $branchAtual`
 
 ### 4. Integração na Branch `master` e Incremento de Versão
-1. Alterna para a branch `master` (`git checkout master`) e sincroniza (`git pull origin master --no-rebase`).
+1. Alterna para a branch `master` (`git checkout master`) e sincroniza (`git pull origin master --no-rebase --no-ff --no-squash --no-edit`).
 2. Realiza o merge da branch de trabalho (`$branchAtual`) na `master`:
-   - `git merge --no-ff "$branchAtual" -m "Merge da branch $branchAtual"`
+   - `git merge --no-ff --no-squash --no-edit "$branchAtual" -m "Merge da branch $branchAtual"`
    - Valida conflitos via `Verificar-ConflitosMerge`.
 3. Executa `git push origin master`.
 4. Valida se o repositório está limpo via `Verificar-GitLimpo`.
 5. Se não for a primeira publicação, executa `npm version patch` para incrementar a versão patch e gerar a tag Git correspondente.
 6. Atualiza dependências executando `npm install`.
 7. Adiciona os arquivos atualizados `package.json` e `package-lock.json` ao staging:
-   - Realiza commit com a mensagem: `"Bump version to <novaVersao>"`.
+   - Realiza commit com `git commit --no-amend -m "Bump version to <novaVersao>"`.
 8. Envia os novos commits e tags para o repositório remoto:
    - `git push origin master --tags`
 
 ### 5. Sincronização de Retorno para a Branch de Trabalho
 1. Alterna de volta para a branch de trabalho (`git checkout "$branchAtual"`).
-2. Sincroniza via `git pull origin "$branchAtual" --no-rebase`.
+2. Sincroniza via `git pull origin "$branchAtual" --no-rebase --no-ff --no-squash --no-edit`.
 3. Mescla a `master` atualizada de volta na branch de trabalho:
-   - `git merge --no-ff master -m "Merge da branch master"`
+   - `git merge --no-ff --no-squash --no-edit master -m "Merge da branch master"`
    - Valida conflitos via `Verificar-ConflitosMerge`.
 4. Envia as atualizações para o remoto: `git push origin "$branchAtual"`.
 

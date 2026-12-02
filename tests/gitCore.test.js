@@ -87,12 +87,12 @@ test("gitCore.js - Cobertura 100% de Operações do Git (Padrão AAA)", async (t
     );
   });
 
-  await t.test("commitChangesWithEditor deve executar git commit com editor e relançar exceção", () => {
+  await t.test("commitChangesWithEditor deve executar git commit com editor e --no-amend e relançar exceção", () => {
     let executedCmd = "";
 
     // Act 1: Sucesso
     commitChangesWithEditor("temp.txt", { execSyncFn: (cmd) => { executedCmd = cmd; return ""; } });
-    assert.match(executedCmd, /git commit --edit --file="temp\.txt"/);
+    assert.match(executedCmd, /git commit --edit --file="temp\.txt" --no-verify --no-amend/);
 
     // Act 2: Erro
     assert.throws(
@@ -101,12 +101,12 @@ test("gitCore.js - Cobertura 100% de Operações do Git (Padrão AAA)", async (t
     );
   });
 
-  await t.test("commitDirectlyWithMessageFile deve executar git commit sem editor e relançar exceção", () => {
+  await t.test("commitDirectlyWithMessageFile deve executar git commit sem editor e --no-amend e relançar exceção", () => {
     let executedCmd = "";
 
     // Act 1: Sucesso
     commitDirectlyWithMessageFile("temp.txt", { execSyncFn: (cmd) => { executedCmd = cmd; return ""; } });
-    assert.match(executedCmd, /git commit --file="temp\.txt"/);
+    assert.match(executedCmd, /git commit --file="temp\.txt" --no-verify --no-amend/);
 
     // Act 2: Erro
     assert.throws(

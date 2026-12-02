@@ -90,6 +90,8 @@ test("productionServerUpdate.js - Cobertura 100% de Linhas, Branches e Funções
     };
     ensureBranch("teste", depsSame);
     assert.equal(checkedOutSame, "");
+
+    assert.throws(() => ensureBranch("teste;rm -rf /", depsSame), /Invalid or unsafe branch name/);
   });
 
   await t.test("checkUncommittedChanges deve passar se status for limpo e lancar erro se houver alteracoes", () => {

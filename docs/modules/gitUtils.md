@@ -37,13 +37,13 @@ Dessa forma, fornece uma interface única e simplificada para commits, diffs, br
   - Executa `git reset --soft HEAD~1`. Desfaz o último commit mantendo as alterações staged.
 
 - **`commitChangesWithEditor(tempFilePath)`**:
-  - Executa `git commit --edit --file="<tempFilePath>" --no-verify` com `stdio: "inherit"`, abrindo o editor configurado do Git com a mensagem pré-preenchida.
+  - Executa `git commit --edit --file="<tempFilePath>" --no-verify --no-amend` com `stdio: "inherit"`, abrindo o editor configurado do Git com a mensagem pré-preenchida sem jamais reescrever commits anteriores.
 
 - **`pullChanges()`**:
-  - Executa `git pull --no-rebase`.
+  - Executa `git pull --no-rebase --no-ff --no-squash --no-edit` (`SAFE_PULL_CMD`).
 
 - **`pushChanges()`**:
-  - Executa `git push`.
+  - Executa `git push` (configurando automaticamente `-u origin "<branch>"` caso a branch local ainda não tenha upstream remoto).
 
 ---
 
@@ -79,14 +79,15 @@ Dessa forma, fornece uma interface única e simplificada para commits, diffs, br
   - Retorna lista de nomes de branches locais via `git branch --list`.
 
 - **`switchBranch(branch)`**:
-  - Valida o nome da branch de destino.
+  - Valida e higieniza o nome da branch de destino contra caracteres inseguros (`assertSafeBranchName`).
   - Salva alterações pendentes via `git stash` (caso existam).
-  - Atualiza a branch original com `git pull --no-rebase`.
-  - Troca de branch via `git checkout <branch>` e executa `git pull --no-rebase` na branch de destino.
-  - Re-aplica o stash com `git stash pop`. Em caso de conflito no `stash pop`, reverte para a branch original, faz pull e restaura o stash na branch original antes de lançar o erro de conflito.
+  - Atualiza a branch original via `pullChanges()` (`git pull --no-rebase --no-ff --no-squash --no-edit`).
+  - Troca de branch via `git checkout "<branch>"` (se diferente da atual) e executa `pullChanges()` na branch de destino.
+  - Re-aplica o stash com `git stash pop`. Em caso de conflito no `stash pop`, reverte para a branch original, executa `pullChanges()` e restaura o stash na branch original antes de lançar o erro de conflito.
 
 - **`mergeBranch(fromBranch, toBranch)`**:
-  - Sincroniza `fromBranch` (`switchBranch` + `git push`), troca para `toBranch` via `switchBranch(toBranch)` (que já executa `git pull --no-rebase`), executa `git merge --no-ff --no-edit <fromBranch>` para preservar o commit de merge e o histórico visual da branch de origem, e finaliza com `pullChanges()` + `pushChanges()`.
+  - Valida ambas as branches e impede self-merge.
+  - Sincroniza `fromBranch` (`switchBranch` + `pushChanges`, configurando upstream automaticamente se necessário), troca para `toBranch` via `switchBranch(toBranch)`, executa `git merge --no-ff --no-squash --no-edit "<fromBranch>"` (`SAFE_MERGE_FLAGS`) para preservar sempre o merge commit e a linha histórica da branch de origem, e finaliza com `pullChanges()` + `pushChanges()`.
 
 ---
 

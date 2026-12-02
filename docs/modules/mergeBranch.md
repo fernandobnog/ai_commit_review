@@ -42,19 +42,20 @@ O módulo `src/mergeBranch.js` implementa o comando `acr mergeBranch [targetBran
 ### 4. Sincronização Preventiva (`targetBranch` ➔ `sourceBranch`)
 - Se `behind > 0`, alerta o desenvolvedor sobre a quantidade de commits de defasagem e pergunta se deseja sincronizar a branch destino na sua branch antes da integração.
 - `syncTargetIntoSource(sourceBranch, targetBranch, deps)`:
-  - Executa `git merge origin/<targetBranch> -m "Sync <targetBranch> into <sourceBranch>"`.
-  - Se houver conflitos: delega para `verifyConflicts()`. Se não resolvido, executa `git merge --abort` e cancela a operação com segurança.
-  - Se resolvido ou sem conflitos: executa `pushChanges()` na branch de origem.
+  - Valida ambos os nomes de branch via `assertSafeBranchName`.
+  - Executa `git merge --no-ff --no-squash --no-edit -m "Sync <targetBranch> into <sourceBranch>" "origin/<targetBranch>"`, garantindo merge commit formal mesmo quando fast-forward seria possível.
+  - Se houver conflitos: delega para `verifyConflicts()`. Caso resolvido, finaliza o merge commit com `git commit --no-edit --no-verify --no-amend`; se não resolvido, executa `git merge --abort` e cancela a operação com segurança.
+  - Envia as alterações com `pushChanges()` na branch de origem.
 
 ### 5. Criação do Merge Commit na Branch de Destino
+- Antes de alternar para o destino, `executeMergeFlow` executa `pushChanges()` na branch de origem para garantir que todos os commits e a referência da branch existam no remoto.
 - `executeBranchMerge(sourceBranch, targetBranch, deps)`:
-  - Alterna para a branch de destino via `switchBranch()`.
-  - Executa `pullChanges()` para garantir paridade com o servidor remoto.
-  - Executa o merge formal sem fast-forward:
+  - Valida ambas as branches via `assertSafeBranchName`, alterna para a branch de destino via `switchBranch()` e executa `pullChanges()` (`git pull --no-rebase --no-ff --no-squash --no-edit`).
+  - Executa o merge formal sem fast-forward e sem squash:
     ```bash
-    git merge --no-ff -m "Merge branch '<sourceBranch>' into <targetBranch>" "<sourceBranch>"
+    git merge --no-ff --no-squash --no-edit -m "Merge branch '<sourceBranch>' into <targetBranch>" "<sourceBranch>"
     ```
-  - Se houver conflitos: aciona `verifyConflicts()`. Caso o usuário cancele, executa `git merge --abort`, retorna para a branch de origem e encerra.
+  - Se houver conflitos: aciona `verifyConflicts()`. Se resolvido, conclui o merge commit via `git commit --no-edit --no-verify --no-amend`; caso o usuário cancele, executa `git merge --abort`, retorna para a branch de origem e encerra.
   - Envia as alterações com `pushChanges()`.
 
 ### 6. Encadeamento Opcional

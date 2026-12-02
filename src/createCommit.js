@@ -57,14 +57,16 @@ export async function createCommit(deps = {}) {
     const stagedFiles = d.getStagedFilesDiffsFn();
     if (!stagedFiles || stagedFiles.length === 0) {
       console.log(chalk.yellow("⚠️ No staged changes to commit."));
-      return;
+      return true;
     }
 
     await obtainCommitMessage(stagedFiles, deps);
     const proceed = await handleCommitAbortOrPush(deps);
-    if (proceed) {
-      await promptAndExecutePush(d);
+    if (!proceed) {
+      return false;
     }
+    await promptAndExecutePush(d);
+    return true;
   } catch (error) {
     console.error(
       chalk.red("❌ Error during the commit creation process:"),

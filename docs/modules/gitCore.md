@@ -17,8 +17,8 @@ O módulo `src/gitCore.js` abstrai as operações de leitura, log, diffs e stagi
 - `stageAllChanges(deps)`: Executa `git add .`.
 - `clearStage(deps)`: Executa `git reset`.
 - `undoLastCommitSoft(deps)`: Executa `git reset --soft HEAD~1`.
-- `commitChangesWithEditor(tempFilePath, deps)`: Abre o editor com mensagem pré-carregada.
-- `commitDirectlyWithMessageFile(tempFilePath, deps)`: Efetua commit direto usando arquivo de mensagem sem abrir editor externo.
+- `commitChangesWithEditor(tempFilePath, deps)`: Abre o editor com mensagem pré-carregada executando `git commit --edit --file="<tempFilePath>" --no-verify --no-amend` (garantindo criação de novo commit sem reescrever histórico).
+- `commitDirectlyWithMessageFile(tempFilePath, deps)`: Efetua commit direto sem abrir editor externo executando `git commit --file="<tempFilePath>" --no-verify --no-amend`.
 - `getCommits(skip, limit, deps)`: Retorna lista formatada do histórico Git.
 - `formatGitDate(timestamp)`, `truncateString(str, maxLength)`: Utilitários puros de formatação.
 - `getModifiedFiles(sha, deps)`: Retorna status e arquivos modificados de um commit.

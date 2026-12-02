@@ -65,8 +65,8 @@ Navegue com as setas do teclado e selecione:
 
 1. **Tratamento de Alterações Pendentes:** Se houver alterações não commitadas na branch, pergunta se você deseja commitar antes de mesclar (usando o fluxo padrão com IA). Caso prefira não commitar, guarda as alterações automaticamente no Git Stash e prossegue com o merge.
 2. **Seleção de Destino:** Identifica para qual branch o merge será realizado.
-3. **Pull na Origem:** Sincroniza a branch de origem com o remote.
-4. **Análise de Divergência:** Compara commits com a branch de destino remota. Se a branch de destino estiver à frente, oferece sincronização prévia com resolução assistida de conflitos.
-5. **Preparação do Destino:** Alterna para a branch de destino e faz pull de segurança.
-6. **Merge Commit (`--no-ff`):** Cria o commit formal de união das branches.
+3. **Pull na Origem:** Sincroniza a branch de origem com o remote usando `git pull --no-rebase --no-ff --no-squash --no-edit`.
+4. **Análise de Divergência:** Compara commits com a branch de destino remota. Se a branch de destino estiver à frente, oferece sincronização prévia com `--no-ff --no-squash --no-edit` e resolução assistida de conflitos (finalizando com merge commit via `git commit --no-edit --no-verify --no-amend`). Envia a branch de origem ao remoto antes da integração.
+5. **Preparação do Destino:** Alterna para a branch de destino e faz pull de segurança (`--no-rebase --no-ff --no-squash --no-edit`).
+6. **Merge Commit (`--no-ff --no-squash --no-edit`):** Cria o commit formal de união das branches preservando integralmente a linha histórica.
 7. **Publicação:** Envia a branch de destino atualizada para o GitHub.

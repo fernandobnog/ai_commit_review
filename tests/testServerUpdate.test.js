@@ -163,7 +163,8 @@ test("testServerUpdate.js - Cobertura 100% de Linhas, Branches e Funções (Padr
     assert.equal(resOk, true);
   });
 
-  await t.test("mergeToTest deve tratar branch test, branch teste, branch develop e branches de feature", async () => {
+  await t.test("mergeToTest deve mesclar test/teste em develop, develop em teste e feature -> develop -> teste preservando branch original", async () => {
+    // Arrange
     let merged = [];
     let switched = "";
 
@@ -172,46 +173,84 @@ test("testServerUpdate.js - Cobertura 100% de Linhas, Branches e Funções (Padr
       switchBranchFn: (b) => { switched = b; }
     };
 
-    // Act 1a: Branch test (ja na branch)
-    await mergeToTest({ ...depsBase, getCurrentBranchFn: async () => "test" });
-    assert.equal(merged.length, 0);
+    // Act & Assert 1a: Branch test (mescla test -> develop com --no-ff)
+    const retTest = await mergeToTest({ ...depsBase, getCurrentBranchFn: async () => "test" });
+    assert.deepEqual(merged, ["test->develop"]);
+    assert.equal(retTest, "test");
 
-    // Act 1b: Branch teste (ja na branch)
-    await mergeToTest({ ...depsBase, getCurrentBranchFn: async () => "teste" });
-    assert.equal(merged.length, 0);
-
-    // Act 2: Branch develop
-    await mergeToTest({ ...depsBase, getCurrentBranchFn: async () => "develop" });
-    assert.deepEqual(merged, ["develop->teste"]);
-
-    // Act 3: Branch feature
+    // Act & Assert 1b: Branch teste (mescla teste -> develop com --no-ff)
     merged = [];
-    await mergeToTest({ ...depsBase, getCurrentBranchFn: async () => "feature/x" });
+    const retTeste = await mergeToTest({ ...depsBase, getCurrentBranchFn: async () => "teste" });
+    assert.deepEqual(merged, ["teste->develop"]);
+    assert.equal(retTeste, "teste");
+
+    // Act & Assert 2: Branch develop
+    merged = [];
+    const retDev = await mergeToTest({ ...depsBase, getCurrentBranchFn: async () => "develop" });
+    assert.deepEqual(merged, ["develop->teste"]);
+    assert.equal(retDev, "develop");
+
+    // Act & Assert 3: Branch feature
+    merged = [];
+    switched = "";
+    const retFeature = await mergeToTest({ ...depsBase, getCurrentBranchFn: async () => "feature/x" });
     assert.deepEqual(merged, ["feature/x->develop", "develop->teste"]);
     assert.equal(switched, "teste");
+    assert.equal(retFeature, "feature/x");
+
+    // Act & Assert 4: Branch desconhecida/vazia lanca erro
+    await assert.rejects(
+      () => mergeToTest({ ...depsBase, getCurrentBranchFn: async () => "unknown" }),
+      /Could not determine the current branch/
+    );
+    await assert.rejects(
+      () => mergeToTest({ ...depsBase, getCurrentBranchFn: async () => "" }),
+      /Could not determine the current branch/
+    );
   });
 
-  await t.test("updateServerToTest deve tratar fluxo completo feliz e exceções em objeto Error e String", async () => {
+  await t.test("updateServerToTest deve preservar e retornar para a branch original, cancelar se commit abortado e tratar excecoes", async () => {
     fs.mkdirSync(path.join(tempBaseDir, "docker"));
 
+    // Arrange & Act 1: Fluxo feliz a partir de feature branch retorna para feature/nova
     let commitRan = false;
     let pushRan = false;
+    const switchedBranches = [];
+    const mergedPairs = [];
 
-    const depsHappy = {
+    const depsHappyFeature = {
       baseDir: tempBaseDir,
-      getCurrentBranchFn: async () => "develop",
-      mergeBranchFn: async () => {},
-      switchBranchFn: () => {},
-      createCommitFn: async () => { commitRan = true; },
+      getCurrentBranchFn: async () => "feature/nova",
+      mergeBranchFn: async (from, to) => { mergedPairs.push(`${from}->${to}`); },
+      switchBranchFn: (b) => { switchedBranches.push(b); },
+      createCommitFn: async () => { commitRan = true; return true; },
       pushChangesFn: () => { pushRan = true; },
       promptFn: createPromptMock([{ isDockerized: true }, { updateVersion: false }])
     };
 
-    await updateServerToTest(depsHappy);
+    await updateServerToTest(depsHappyFeature);
     assert.equal(commitRan, true);
     assert.equal(pushRan, true);
+    assert.deepEqual(mergedPairs, ["feature/nova->develop", "develop->teste"]);
+    assert.equal(switchedBranches[switchedBranches.length - 1], "feature/nova");
 
-    // Act 2: dockerCheck falso (retorno antecipado)
+    // Arrange & Act 2: Commit abortado (createCommitFn retorna false) interrompe fluxo antes de merge/push
+    let mergeCalledOnAbort = false;
+    let pushCalledOnAbort = false;
+    const depsAbortedCommit = {
+      baseDir: tempBaseDir,
+      getCurrentBranchFn: async () => "feature/nova",
+      mergeBranchFn: async () => { mergeCalledOnAbort = true; },
+      switchBranchFn: () => {},
+      createCommitFn: async () => false,
+      pushChangesFn: () => { pushCalledOnAbort = true; },
+      promptFn: createPromptMock([{ isDockerized: true }, { updateVersion: false }])
+    };
+    await updateServerToTest(depsAbortedCommit);
+    assert.equal(mergeCalledOnAbort, false);
+    assert.equal(pushCalledOnAbort, false);
+
+    // Act 3: dockerCheck falso (retorno antecipado)
     let commitRanFalse = false;
     const depsNoDocker = {
       baseDir: tempBaseDir,
@@ -221,14 +260,14 @@ test("testServerUpdate.js - Cobertura 100% de Linhas, Branches e Funções (Padr
     await updateServerToTest(depsNoDocker);
     assert.equal(commitRanFalse, false);
 
-    // Act 3a: Exceção de objeto Error
+    // Act 4a: Exceção de objeto Error
     const depsErrorObj = {
       baseDir: tempBaseDir,
       promptFn: () => { throw new Error("Erro de prompt objeto"); }
     };
     await assert.rejects(async () => await updateServerToTest(depsErrorObj), /Erro de prompt objeto/);
 
-    // Act 3b: Exceção de string pura (testa err.message || err)
+    // Act 4b: Exceção de string pura (testa err.message || err)
     const depsErrorStr = {
       baseDir: tempBaseDir,
       promptFn: () => { throw "Erro de prompt string pura"; }

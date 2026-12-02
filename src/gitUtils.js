@@ -17,6 +17,9 @@ export {
 } from "./gitCore.js";
 
 export {
+  SAFE_PULL_CMD,
+  SAFE_MERGE_FLAGS,
+  assertSafeBranchName,
   getCurrentBranch,
   listBranches,
   pullChanges,

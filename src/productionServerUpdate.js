@@ -1,5 +1,6 @@
 // productionServerUpdate.js
 import {
+  assertSafeBranchName,
   createPullRequest,
   mergeBranch,
   executeGitCommand,
@@ -22,12 +23,13 @@ export function getDeps(deps = {}) {
 
 export function ensureBranch(targetBranch, deps = {}) {
   const d = getDeps(deps);
+  const safeTarget = assertSafeBranchName(targetBranch);
   const currentBranch = d.executeGitCommandFn("git rev-parse --abbrev-ref HEAD");
-  if (currentBranch !== targetBranch) {
-    console.log(chalk.blue(`ℹ️ Switching to branch ${targetBranch}...`));
-    d.executeGitCommandFn(`git checkout "${targetBranch}"`);
+  if (currentBranch !== safeTarget) {
+    console.log(chalk.blue(`ℹ️ Switching to branch ${safeTarget}...`));
+    d.executeGitCommandFn(`git checkout "${safeTarget}"`);
   } else {
-    console.log(chalk.blue(`ℹ️ Already on branch ${targetBranch}.`));
+    console.log(chalk.blue(`ℹ️ Already on branch ${safeTarget}.`));
   }
 }
 

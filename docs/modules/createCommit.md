@@ -30,7 +30,7 @@ O módulo `src/createCommit.js` implementa o fluxo guiado interativo para a cria
    - Exibe a branch atual. Se o usuário optar por trocar de branch, exibe a lista de branches locais e executa `switchBranch`.
 
 2. **Atualização Remota (`pullChanges`)**:
-   - Executa `git pull --no-rebase`.
+   - Executa `git pull --no-rebase --no-ff --no-squash --no-edit`.
 
 3. **Limpeza da Staging Area (`clearStage`)**:
    - Executa `git reset` para garantir o controle total sobre o estado dos arquivos.
@@ -53,11 +53,11 @@ O módulo `src/createCommit.js` implementa o fluxo guiado interativo para a cria
 
 7. **Confirmação ou Aborto do Commit (`undoLastCommitSoft`)**:
    - Pergunta se o usuário deseja abortar o commit.
-   - Se confirmado (`abortCommit === true`), executa `undoLastCommitSoft()` (`git reset --soft HEAD~1`), mantendo as alterações em staged/unstaged, e encerra o processo com `process.exit(0)`.
+   - Se confirmado (`abortCommit === true`), executa `undoLastCommitSoft()` (`git reset --soft HEAD~1`), mantendo as alterações em staged/unstaged, e retorna `false` (permitindo que fluxos chamadores como `updateServerToTest` interrompam o processo com segurança).
 
 8. **Envio Remoto (`pullChanges` + `pushChanges`)**:
    - Pergunta se o usuário deseja fazer o push para o repositório remoto.
-   - Se confirmado (`push === true`), executa `pullChanges()` (`git pull --no-rebase`) antes de `pushChanges()` (`git push`), garantindo sincronização remota antes e depois do commit e evitando bifurcações.
+   - Se confirmado (`push === true`), executa `pullChanges()` (`git pull --no-rebase --no-ff --no-squash --no-edit`) antes de `pushChanges()` (`git push`), garantindo sincronização remota e preservação integral da linha histórica. Retorna `true` ao finalizar.
 
 ---
 

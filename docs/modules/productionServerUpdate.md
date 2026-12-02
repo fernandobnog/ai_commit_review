@@ -25,8 +25,8 @@ O módulo `src/productionServerUpdate.js` implementa a lógica do comando `acr u
    - **Branch de Destino (`branchDestino`)**: `'develop'`
    - **Revisor Padrão (`revisor`)**: `'fernandobnog'`
 2. Executa `git rev-parse --abbrev-ref HEAD` via `executeGitCommand` para verificar a branch ativa.
-3. Se a branch ativa for diferente de `'teste'`, executa `git checkout teste`.
-4. Executa `pullChanges()` para atualizar a branch local `'teste'`.
+3. Valida o nome da branch via `assertSafeBranchName`. Se a branch ativa for diferente de `'teste'`, executa `git checkout "teste"`.
+4. Executa `pullChanges()` (`git pull --no-rebase --no-ff --no-squash --no-edit`) para atualizar a branch local `'teste'`.
 5. Verifica o status do repositório executando `git status --porcelain`:
    - Se houver qualquer saída (alterações não commitadas), exibe mensagem de erro no console e interrompe o processo com `process.exit(1)`.
 

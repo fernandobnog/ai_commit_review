@@ -6,6 +6,10 @@ import path from "path";
 import os from "os";
 import { executeGitCommand } from "./gitCore.js";
 
+export const SAFE_PULL_CMD = "git pull --no-rebase --no-ff --no-squash --no-edit";
+export const SAFE_MERGE_FLAGS = "--no-ff --no-squash --no-edit";
+const UNSAFE_BRANCH_PATTERN = /[;&|$`()<>\\"'`\r\n\s]/;
+
 export function getDeps(deps = {}) {
   return {
     executeGitCommandFn: deps.executeGitCommandFn || executeGitCommand,
@@ -14,9 +18,17 @@ export function getDeps(deps = {}) {
   };
 }
 
-/**
- * Gets the current branch name.
- */
+export function isValidBranchName(branch) {
+  return typeof branch === "string" && Boolean(branch.trim()) && !UNSAFE_BRANCH_PATTERN.test(branch.trim());
+}
+
+export function assertSafeBranchName(branch) {
+  if (!isValidBranchName(branch)) {
+    throw new Error(`Invalid or unsafe branch name: '${branch}'`);
+  }
+  return branch.trim();
+}
+
 export function getCurrentBranch(deps = {}) {
   const d = getDeps(deps);
   try {
@@ -27,9 +39,6 @@ export function getCurrentBranch(deps = {}) {
   }
 }
 
-/**
- * Lists all local branch names.
- */
 export function listBranches(deps = {}) {
   const d = getDeps(deps);
   try {
@@ -44,8 +53,9 @@ export function listBranches(deps = {}) {
   }
 }
 
-export function isNoTrackingError(errorMessage = "") {
-  const msg = errorMessage.toLowerCase();
+export function isNoTrackingError(error = "") {
+  const raw = typeof error === "string" ? error : (error?.message || String(error || ""));
+  const msg = raw.toLowerCase();
   return (
     msg.includes("no tracking information") ||
     msg.includes("has no upstream branch") ||
@@ -53,16 +63,13 @@ export function isNoTrackingError(errorMessage = "") {
   );
 }
 
-/**
- * Pulls latest changes from remote.
- */
 export function pullChanges(deps = {}) {
   const d = getDeps(deps);
   try {
-    d.executeGitCommandFn("git pull --no-rebase", deps);
+    d.executeGitCommandFn(SAFE_PULL_CMD, deps);
     console.log(chalk.green("✔ Pulled latest changes from remote."));
   } catch (error) {
-    if (isNoTrackingError(error.message || String(error))) {
+    if (isNoTrackingError(error)) {
       console.log(chalk.yellow("ℹ️ Local branch has no remote tracking yet (skipping pull)."));
       return;
     }
@@ -71,21 +78,30 @@ export function pullChanges(deps = {}) {
   }
 }
 
-/**
- * Pushes changes to remote.
- */
+function tryPushWithUpstream(error, d, deps) {
+  if (!isNoTrackingError(error)) return false;
+  const branch = getCurrentBranch(deps);
+  if (!branch || branch === "unknown") return false;
+  const safeBranch = assertSafeBranchName(branch);
+  console.log(chalk.yellow(`ℹ️ Setting remote upstream for branch '${safeBranch}'...`));
+  d.executeGitCommandFn(`git push -u origin "${safeBranch}"`, deps);
+  console.log(chalk.green("✔ Changes successfully pushed to remote repository!"));
+  return true;
+}
+
 export function pushChanges(deps = {}) {
   const d = getDeps(deps);
   try {
     d.executeGitCommandFn("git push", deps);
     console.log(chalk.green("✔ Changes successfully pushed to remote repository!"));
   } catch (error) {
+    if (tryPushWithUpstream(error, d, deps)) return;
     console.error(chalk.red("❌ Error pushing changes:"), error.message);
     throw error;
   }
 }
 
-function saveStashAndPull(originalBranch, deps, d) {
+function saveStashAndPull(deps, d) {
   let hadStash = false;
   const statusOutput = (d.executeGitCommandFn("git status --porcelain", deps) || "").toString().trim();
   if (statusOutput.length > 0) {
@@ -93,38 +109,37 @@ function saveStashAndPull(originalBranch, deps, d) {
     d.executeGitCommandFn("git stash", deps);
     hadStash = true;
   }
-
   console.log(chalk.blue("ℹ️ Updating current branch with git pull..."));
-  d.executeGitCommandFn("git pull --no-rebase", deps);
+  pullChanges(deps);
   return hadStash;
 }
 
-/**
- * Switches to a target branch handling stashes cleanly.
- */
+function checkoutIfDifferent(originalBranch, safeBranch, deps, d) {
+  if (originalBranch === safeBranch) return;
+  d.executeGitCommandFn(`git checkout "${safeBranch}"`, deps);
+  console.log(chalk.green(`✔ Switched to branch '${safeBranch}' successfully.`));
+  console.log(chalk.blue("ℹ️ Updating target branch with git pull..."));
+  pullChanges(deps);
+}
+
 export function switchBranch(branch, deps = {}) {
   const d = getDeps(deps);
-  if (typeof branch !== "string" || !branch.trim()) {
-    console.error(chalk.red("❌ Branch name is required and must be non-empty."));
+  if (!isValidBranchName(branch)) {
+    console.error(chalk.red("❌ Branch name is required and must be valid."));
     return;
   }
 
+  const safeBranch = branch.trim();
   const originalBranch = (d.executeGitCommandFn("git rev-parse --abbrev-ref HEAD", deps) || "").toString().trim();
 
   try {
-    const hadStash = saveStashAndPull(originalBranch, deps, d);
-
-    d.executeGitCommandFn(`git checkout "${branch}"`, deps);
-    console.log(chalk.green(`✔ Switched to branch '${branch}' successfully.`));
-
-    console.log(chalk.blue("ℹ️ Updating target branch with git pull..."));
-    d.executeGitCommandFn("git pull --no-rebase", deps);
-
+    const hadStash = saveStashAndPull(deps, d);
+    checkoutIfDifferent(originalBranch, safeBranch, deps, d);
     if (hadStash) {
       restoreStashOrRollback(originalBranch, deps);
     }
   } catch (error) {
-    console.error(chalk.red(`❌ Error switching to branch '${branch}':`), error.message || error);
+    console.error(chalk.red(`❌ Error switching to branch '${safeBranch}':`), error.message || error);
     throw error;
   }
 }
@@ -137,27 +152,24 @@ export function restoreStashOrRollback(originalBranch, deps = {}) {
   } catch (stashError) {
     console.error(chalk.red("❌ Conflicts detected reapplying stash. Reverting..."));
     d.executeGitCommandFn(`git checkout "${originalBranch}"`, deps);
-    d.executeGitCommandFn("git pull --no-rebase", deps);
-    try {
-      d.executeGitCommandFn("git stash pop", deps);
-    } catch (restoreError) {
-      throw restoreError;
-    }
+    pullChanges(deps);
+    d.executeGitCommandFn("git stash pop", deps);
     throw stashError;
   }
 }
 
-/**
- * Merges a branch into another branch always creating a merge commit (--no-ff),
- * syncing both branches with the remote before and after the merge.
- */
 export async function mergeBranch(fromBranch, toBranch, deps = {}) {
   const d = getDeps(deps);
-  switchBranch(fromBranch, deps);
+  const safeFrom = assertSafeBranchName(fromBranch);
+  const safeTo = assertSafeBranchName(toBranch);
+  if (safeFrom === safeTo) {
+    throw new Error(`Cannot merge branch '${safeFrom}' into itself.`);
+  }
+  switchBranch(safeFrom, deps);
   pushChanges(deps);
-  switchBranch(toBranch, deps);
-  d.executeGitCommandFn(`git merge --no-ff --no-edit "${fromBranch}"`, deps);
-  console.log(chalk.green(`Merge of ${fromBranch} into ${toBranch} completed.`));
+  switchBranch(safeTo, deps);
+  d.executeGitCommandFn(`git merge ${SAFE_MERGE_FLAGS} "${safeFrom}"`, deps);
+  console.log(chalk.green(`Merge of ${safeFrom} into ${safeTo} completed.`));
   pullChanges(deps);
   pushChanges(deps);
 }
